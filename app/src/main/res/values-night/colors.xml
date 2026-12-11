@@ -1,0 +1,7 @@
+<resources>
+    <color name="card_off">#1E1E1E</color>
+    <color name="card_light_on">#3A3220</color>
+    <color name="card_fan_on">#173236</color>
+    <color name="card_socket_on">#1D3320</color>
+    <color name="screen_bg">#121212</color>
+</resources>

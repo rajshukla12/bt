@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.BTControl" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+        <item name="colorSecondary">@color/fan_on</item>
+        <item name="android:statusBarColor">@color/brand_dark</item>
+        <item name="android:windowBackground">@color/screen_bg</item>
+    </style>
+</resources>

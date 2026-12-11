@@ -1,0 +1,564 @@
+package com.smartswitch.btcontrol
+
+import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.DialogInterface
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.location.LocationManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.speech.RecognizerIntent
+import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
+import android.view.View
+import android.view.animation.LinearInterpolator
+import android.view.inputmethod.EditorInfo
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.GridLayout
+import android.widget.ImageView
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.Slider
+import com.google.android.material.switchmaterial.SwitchMaterial
+
+@SuppressLint("MissingPermission", "SetTextI18n")
+class MainActivity : AppCompatActivity(), BtManager.Listener {
+
+    private class Holder(
+        val card: MaterialCardView, val icon: ImageView, val name: TextView, val stateTxt: TextView,
+        val sw: SwitchMaterial, val speedBox: View, val slider: Slider, val speedLabel: TextView
+    ) {
+        var anim: ObjectAnimator? = null
+        var binding = false
+    }
+
+    private lateinit var items: MutableList<SwitchItem>
+    private val holders = mutableListOf<Holder>()
+
+    private lateinit var grid: GridLayout
+    private lateinit var txtStatus: TextView
+    private lateinit var txtDevice: TextView
+    private lateinit var imgBt: ImageView
+    private lateinit var btnConnect: MaterialButton
+    private lateinit var txtLog: TextView
+    private lateinit var scrollLog: ScrollView
+    private lateinit var cardTerminal: View
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val logLines = ArrayDeque<String>()
+    private var reconnectAttempts = 0
+    private var pendingAction: (() -> Unit)? = null
+
+    // ------------------------------------------------------------------ permissions
+    private val requiredPerms: Array<String>
+        get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+
+    private fun hasPerms() = requiredPerms.all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res.values.all { it }) {
+            val a = pendingAction; pendingAction = null
+            if (a != null) withBluetooth(a)
+        } else {
+            pendingAction = null
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Permission required")
+                .setMessage("Bluetooth permission is needed to find and control your device. Please allow it in App Settings → Permissions → Nearby devices.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+
+    private val enableBtLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val a = pendingAction; pendingAction = null
+        if (BtManager.adapter?.isEnabled == true) a?.invoke()
+        else toast("Please turn on Bluetooth")
+    }
+
+    private val voiceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) handleVoice(text)
+    }
+
+    /** Makes sure permissions are granted and Bluetooth is ON, then runs [action]. */
+    private fun withBluetooth(action: () -> Unit) {
+        val ad = BtManager.adapter
+        if (ad == null) { toast("This phone has no Bluetooth"); return }
+        if (!hasPerms()) {
+            pendingAction = action
+            if (requiredPerms.any { shouldShowRequestPermissionRationale(it) }) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Allow Bluetooth access")
+                    .setMessage("The app needs Bluetooth (Nearby devices) permission to connect to your ESP32 / Bluetooth module.")
+                    .setPositiveButton("Allow") { _, _ -> permLauncher.launch(requiredPerms) }
+                    .setNegativeButton("Cancel") { _, _ -> pendingAction = null }
+                    .show()
+            } else permLauncher.launch(requiredPerms)
+            return
+        }
+        if (!ad.isEnabled) {
+            pendingAction = action
+            enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            return
+        }
+        action()
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
+        toolbar.inflateMenu(R.menu.main_menu)
+        toolbar.setOnMenuItemClickListener {
+            when (it.itemId) {
+                R.id.action_voice -> startVoice()
+                R.id.action_devices -> showDevicePicker()
+                R.id.action_disconnect -> { reconnectAttempts = 99; BtManager.disconnect() }
+                R.id.action_settings -> startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            true
+        }
+
+        grid = findViewById(R.id.grid)
+        txtStatus = findViewById(R.id.txtStatus)
+        txtDevice = findViewById(R.id.txtDevice)
+        imgBt = findViewById(R.id.imgBt)
+        btnConnect = findViewById(R.id.btnConnect)
+        txtLog = findViewById(R.id.txtLog)
+        scrollLog = findViewById(R.id.scrollLog)
+        cardTerminal = findViewById(R.id.cardTerminal)
+
+        btnConnect.setOnClickListener {
+            if (BtManager.state == BtManager.State.CONNECTED) { reconnectAttempts = 99; BtManager.disconnect() }
+            else showDevicePicker()
+        }
+        findViewById<MaterialButton>(R.id.btnAllOn).setOnClickListener { setAll(true) }
+        findViewById<MaterialButton>(R.id.btnAllOff).setOnClickListener { setAll(false) }
+        findViewById<TextView>(R.id.btnClearLog).setOnClickListener { logLines.clear(); txtLog.text = "" }
+
+        val edt = findViewById<EditText>(R.id.edtCmd)
+        val sendTyped = {
+            val c = edt.text.toString()
+            if (c.isNotEmpty()) { sendCmd(c); edt.setText("") }
+        }
+        findViewById<MaterialButton>(R.id.btnSend).setOnClickListener { sendTyped() }
+        edt.setOnEditorActionListener { _, id, _ ->
+            if (id == EditorInfo.IME_ACTION_SEND) { sendTyped(); true } else false
+        }
+
+        // First launch / auto connect
+        BtManager.listener = this
+        if (BtManager.state == BtManager.State.DISCONNECTED) {
+            val last = Config.lastAddress(this)
+            if (last == null) withBluetooth { showDevicePicker() }
+            else if (Config.autoReconnect(this)) withBluetooth { connectToAddress(last) }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BtManager.listener = this
+        items = Config.loadItems(this)
+        buildGrid()
+        cardTerminal.visibility = if (Config.showTerminal(this)) View.VISIBLE else View.GONE
+        renderStatus(BtManager.state, BtManager.deviceName, null)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        holders.forEach { it.anim?.cancel() }
+        if (isFinishing) BtManager.disconnect()
+    }
+
+    // ------------------------------------------------------------------ switch cards
+    private fun buildGrid() {
+        holders.forEach { it.anim?.cancel() }
+        holders.clear()
+        grid.removeAllViews()
+        val inf = LayoutInflater.from(this)
+
+        items.forEachIndexed { i, item ->
+            val v = inf.inflate(R.layout.item_switch, grid, false) as MaterialCardView
+            val h = Holder(
+                v, v.findViewById(R.id.icon), v.findViewById(R.id.name), v.findViewById(R.id.stateTxt),
+                v.findViewById(R.id.sw), v.findViewById(R.id.speedBox), v.findViewById(R.id.slider),
+                v.findViewById(R.id.speedLabel)
+            )
+            holders.add(h)
+
+            val span = if (item.type == "fan" && item.speedList().isNotEmpty()) 2 else 1
+            val lp = GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED),
+                GridLayout.spec(GridLayout.UNDEFINED, span, 1f)
+            )
+            lp.width = 0
+            val m = (6 * resources.displayMetrics.density).toInt()
+            lp.setMargins(m, m, m, m)
+            v.layoutParams = lp
+
+            h.name.text = item.name
+            h.icon.setImageResource(
+                when (item.type) { "fan" -> R.drawable.ic_fan; "socket" -> R.drawable.ic_socket; else -> R.drawable.ic_bulb }
+            )
+
+            val speeds = item.speedList()
+            if (item.type == "fan" && speeds.isNotEmpty()) {
+                h.speedBox.visibility = View.VISIBLE
+                h.slider.valueFrom = 0f
+                h.slider.valueTo = speeds.size.toFloat()
+                h.slider.addOnChangeListener { _, value, fromUser ->
+                    if (fromUser && !h.binding) setSpeed(i, value.toInt())
+                }
+            }
+
+            v.setOnClickListener { setItemState(i, !items[i].state, true, it) }
+            h.sw.setOnCheckedChangeListener { btn, checked ->
+                if (!h.binding) setItemState(i, checked, true, btn)
+            }
+            grid.addView(v)
+            bind(i)
+        }
+    }
+
+    private fun bind(i: Int) {
+        val item = items[i]; val h = holders.getOrNull(i) ?: return
+        h.binding = true
+        h.sw.isChecked = item.state
+        val speeds = item.speedList()
+        if (item.type == "fan" && speeds.isNotEmpty()) {
+            val sp = item.speed.coerceIn(0, speeds.size)
+            h.slider.value = if (item.state) sp.toFloat() else 0f
+            h.speedLabel.text = if (item.state && sp > 0) "Speed $sp / ${speeds.size}" else "Speed: off"
+        }
+        h.binding = false
+
+        val (onIcon, onCard) = when (item.type) {
+            "fan" -> R.color.fan_on to R.color.card_fan_on
+            "socket" -> R.color.socket_on to R.color.card_socket_on
+            else -> R.color.light_on to R.color.card_light_on
+        }
+        h.icon.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (item.state) onIcon else R.color.off_icon)
+        )
+        h.card.setCardBackgroundColor(ContextCompat.getColor(this, if (item.state) onCard else R.color.card_off))
+        h.card.strokeWidth = if (item.state) (2 * resources.displayMetrics.density).toInt() else 0
+        h.card.strokeColor = ContextCompat.getColor(this, onIcon)
+        h.stateTxt.text = if (item.state) "ON" else "OFF"
+
+        // Spinning fan
+        if (item.type == "fan") {
+            if (item.state) {
+                val levels = maxOf(1, speeds.size)
+                val sp = if (item.speed in 1..levels) item.speed else levels
+                val dur = (1600L - (sp - 1) * (1200L / levels)).coerceAtLeast(250L)
+                if (h.anim == null) {
+                    h.anim = ObjectAnimator.ofFloat(h.icon, View.ROTATION, 0f, 360f).apply {
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = LinearInterpolator()
+                    }
+                }
+                h.anim!!.duration = dur
+                if (!h.anim!!.isRunning) h.anim!!.start()
+            } else {
+                h.anim?.cancel(); h.icon.rotation = 0f
+            }
+        }
+    }
+
+    private fun setItemState(i: Int, on: Boolean, send: Boolean, v: View? = null) {
+        val item = items[i]
+        if (send) {
+            if (!ensureConnected()) { bind(i); return }
+            sendCmd(if (on) item.onCmd else item.offCmd)
+            haptic(v)
+        }
+        item.state = on
+        if (on && item.type == "fan" && item.speed == 0) item.speed = item.speedList().size
+        bind(i)
+        Config.saveItems(this, items)
+    }
+
+    private fun setSpeed(i: Int, level: Int) {
+        val item = items[i]; val speeds = item.speedList()
+        if (!ensureConnected()) { bind(i); return }
+        haptic(holders[i].slider)
+        if (level <= 0) {
+            sendCmd(item.offCmd)
+            item.state = false
+        } else {
+            if (!item.state) sendCmd(item.onCmd)
+            sendCmd(speeds[level - 1])
+            item.state = true
+            item.speed = level
+        }
+        bind(i)
+        Config.saveItems(this, items)
+    }
+
+    private fun setAll(on: Boolean) {
+        if (!ensureConnected()) return
+        val group = if (on) Config.allOnCmd(this) else Config.allOffCmd(this)
+        if (group.isNotEmpty()) sendCmd(group)
+        else items.forEach { sendCmd(if (on) it.onCmd else it.offCmd) }
+        items.forEachIndexed { i, it ->
+            it.state = on
+            if (on && it.type == "fan" && it.speed == 0) it.speed = it.speedList().size
+            bind(i)
+        }
+        Config.saveItems(this, items)
+        haptic(grid)
+    }
+
+    private fun ensureConnected(): Boolean {
+        if (BtManager.state == BtManager.State.CONNECTED) return true
+        toast("Not connected – tap Connect")
+        return false
+    }
+
+    private fun sendCmd(cmd: String) {
+        if (cmd.isEmpty()) return
+        BtManager.send(cmd + Config.terminatorChars(this)) { err -> toast(err) }
+        log("→ $cmd")
+    }
+
+    private fun haptic(v: View?) {
+        if (Config.vibrate(this)) (v ?: grid).performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    // ------------------------------------------------------------------ incoming data
+    /**
+     * Sync from device: if the ESP32 sends back a command string (e.g. "A" or "a"),
+     * the matching card is updated. ESP32 sends all states when it receives the status command.
+     */
+    override fun onLineReceived(line: String) {
+        log("← $line")
+        val t = line.trim()
+        if (t.isEmpty()) return
+        var changed = false
+        items.forEachIndexed { i, it ->
+            val idx = it.speedList().indexOf(t)
+            when {
+                t == it.onCmd && it.onCmd.isNotEmpty() -> { it.state = true; changed = true; bind(i) }
+                t == it.offCmd && it.offCmd.isNotEmpty() -> { it.state = false; changed = true; bind(i) }
+                idx >= 0 -> { it.speed = idx + 1; changed = true; bind(i) }
+            }
+        }
+        if (changed) Config.saveItems(this, items)
+    }
+
+    // ------------------------------------------------------------------ connection
+    override fun onStateChanged(state: BtManager.State, deviceName: String?, error: String?) {
+        renderStatus(state, deviceName, error)
+        when (state) {
+            BtManager.State.CONNECTED -> {
+                reconnectAttempts = 0
+                toast("Connected to $deviceName")
+                log("✓ Connected to $deviceName")
+                val sc = Config.statusCmd(this)
+                if (sc.isNotEmpty()) handler.postDelayed({ sendCmd(sc) }, 400)
+            }
+            BtManager.State.DISCONNECTED -> {
+                if (error != null) { log("✗ $error"); toast(error) }
+                val last = Config.lastAddress(this)
+                if (error == "Connection lost" && last != null && Config.autoReconnect(this) && reconnectAttempts < 5) {
+                    reconnectAttempts++
+                    log("… Reconnecting ($reconnectAttempts/5)")
+                    handler.postDelayed({
+                        if (BtManager.state == BtManager.State.DISCONNECTED && hasPerms()) connectToAddress(last)
+                    }, 3000)
+                }
+            }
+            else -> {}
+        }
+    }
+
+    private fun renderStatus(state: BtManager.State, name: String?, error: String?) {
+        val (text, color) = when (state) {
+            BtManager.State.CONNECTED -> "Connected" to R.color.ok
+            BtManager.State.CONNECTING -> "Connecting…" to R.color.wait
+            BtManager.State.DISCONNECTED -> "Disconnected" to R.color.bad
+        }
+        txtStatus.text = text
+        txtStatus.setTextColor(ContextCompat.getColor(this, color))
+        imgBt.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, color))
+        txtDevice.text = when {
+            state != BtManager.State.DISCONNECTED -> name ?: ""
+            error != null -> error
+            Config.lastName(this) != null -> "Last: ${Config.lastName(this)}"
+            else -> "Tap Connect to choose your ESP32"
+        }
+        btnConnect.text = if (state == BtManager.State.CONNECTED) "Disconnect" else "Connect"
+        btnConnect.isEnabled = state != BtManager.State.CONNECTING
+    }
+
+    private fun connectToAddress(address: String) {
+        try {
+            val dev = BtManager.adapter?.getRemoteDevice(address) ?: return
+            BtManager.connect(dev)
+        } catch (e: Exception) {
+            log("✗ ${e.message}")
+        }
+    }
+
+    private fun connectTo(device: BluetoothDevice) {
+        Config.saveLastDevice(this, device.address, device.name ?: device.address)
+        reconnectAttempts = 0
+        BtManager.connect(device)
+    }
+
+    private fun showDevicePicker() = withBluetooth {
+        val ad = BtManager.adapter ?: return@withBluetooth
+        val devices = mutableListOf<BluetoothDevice>()
+        val labels = mutableListOf<String>()
+        ad.bondedDevices?.sortedBy { it.name ?: "" }?.forEach {
+            devices.add(it); labels.add("${it.name ?: "Unknown"}\n${it.address} • Paired")
+        }
+        val listAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                when (intent.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val d = deviceFrom(intent)
+                        if (d != null && devices.none { it.address == d.address }) {
+                            devices.add(d)
+                            labels.add("${d.name ?: "Unknown device"}\n${d.address} • New")
+                            listAdapter.notifyDataSetChanged()
+                        }
+                    }
+                }
+            }
+        }
+
+        val dialog: AlertDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(if (labels.isEmpty()) "No paired devices – tap Scan" else "Select your device")
+            .setAdapter(listAdapter) { _, which -> connectTo(devices[which]) }
+            .setPositiveButton("Scan", null)
+            .setNegativeButton("Close", null)
+            .create()
+
+        dialog.setOnShowListener {
+            val scanBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            scanBtn.setOnClickListener {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                    if (!LocationManagerCompat.isLocationEnabled(lm)) {
+                        toast("Turn ON Location to scan for new devices")
+                        startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        return@setOnClickListener
+                    }
+                }
+                if (ad.isDiscovering) ad.cancelDiscovery()
+                ad.startDiscovery()
+                scanBtn.text = "Scanning…"
+                handler.postDelayed({ if (dialog.isShowing) scanBtn.text = "Scan again" }, 12000)
+            }
+        }
+        val filter = IntentFilter(BluetoothDevice.ACTION_FOUND)
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        dialog.setOnDismissListener {
+            try { ad.cancelDiscovery() } catch (_: Exception) {}
+            try { unregisterReceiver(receiver) } catch (_: Exception) {}
+        }
+        dialog.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun deviceFrom(intent: Intent): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= 33)
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        else intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+
+    // ------------------------------------------------------------------ voice
+    private fun startVoice() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say e.g. \"light 1 on\", \"fan speed 3\", \"sab band\"")
+        try { voiceLauncher.launch(i) } catch (e: Exception) { toast("Voice input not available on this phone") }
+    }
+
+    private fun handleVoice(raw: String) {
+        log("🎤 $raw")
+        var t = " " + raw.lowercase() + " "
+        mapOf("one" to "1", "two" to "2", "three" to "3", "four" to "4", "five" to "5",
+              "ek" to "1", "do" to "2", "teen" to "3", "char" to "4", "paanch" to "5",
+              "first" to "1", "second" to "2", "third" to "3").forEach { (w, n) ->
+            t = t.replace(Regex("\\b$w\\b"), n)
+        }
+        val offWords = listOf("off", "band", "bandh", "bujha", "stop", "बंद", "ऑफ")
+        val onWords = listOf(" on ", "on karo", "chalu", "chala", "jala", "start", "शुरू", "चालू", "जला", "ऑन")
+        val isOff = offWords.any { t.contains(it) }
+        val isOn = !isOff && onWords.any { t.contains(it) }
+
+        // Fan speed
+        Regex("(speed|spid|स्पीड)\\D*(\\d)").find(t)?.let { m ->
+            val fi = items.indexOfFirst { it.type == "fan" }
+            if (fi >= 0) {
+                val lvl = m.groupValues[2].toInt().coerceIn(0, items[fi].speedList().size)
+                setSpeed(fi, lvl); return
+            }
+        }
+        // All
+        if (listOf(" all ", "sab", "saare", "sabhi", "सब").any { t.contains(it) } && (isOn || isOff)) {
+            setAll(isOn); return
+        }
+        // Specific item: by name, else "light N"
+        var idx = items.indexOfFirst { t.contains(it.name.lowercase()) }
+        if (idx < 0) {
+            Regex("(light|lite|bulb|लाइट)\\s*(\\d)").find(t)?.let { m ->
+                val n = m.groupValues[2].toInt()
+                val lights = items.withIndex().filter { it.value.type == "light" }
+                if (n in 1..lights.size) idx = lights[n - 1].index
+            }
+        }
+        if (idx < 0 && (t.contains("fan") || t.contains("pankha") || t.contains("पंखा"))) idx = items.indexOfFirst { it.type == "fan" }
+        if (idx < 0 && t.contains("light")) idx = items.indexOfFirst { it.type == "light" }
+
+        if (idx >= 0 && (isOn || isOff)) setItemState(idx, isOn, true)
+        else toast("Didn't understand: \"$raw\"")
+    }
+
+    // ------------------------------------------------------------------ utils
+    private fun log(s: String) {
+        logLines.addLast(s)
+        while (logLines.size > 200) logLines.removeFirst()
+        txtLog.text = logLines.joinToString("\n")
+        scrollLog.post { scrollLog.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+}
