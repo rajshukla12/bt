@@ -1,7 +1,7 @@
 package com.smartswitch.btcontrol
 
 import android.Manifest
-import androLEFT_RIGHTid.animation.ObjectAnimator
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
