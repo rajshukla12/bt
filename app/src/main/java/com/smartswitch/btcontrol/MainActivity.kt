@@ -165,8 +165,6 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
             if (BtManager.state == BtManager.State.CONNECTED) { reconnectAttempts = 99; BtManager.disconnect() }
             else showDevicePicker()
         }
-        findViewById<MaterialButton>(R.id.btnAllOn).setOnClickListener { setAll(true) }
-        findViewById<MaterialButton>(R.id.btnAllOff).setOnClickListener { setAll(false) }
         findViewById<TextView>(R.id.btnClearLog).setOnClickListener { logLines.clear(); txtLog.text = "" }
 
         val edt = findViewById<EditText>(R.id.edtCmd)
