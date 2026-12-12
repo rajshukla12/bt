@@ -20,7 +20,8 @@ import com.google.android.material.switchmaterial.SwitchMaterial
 class SettingsActivity : AppCompatActivity() {
 
     private class Row(val view: View, val name: EditText, val type: Spinner, val on: EditText,
-                      val off: EditText, val speeds: EditText, val speedsBox: View, val old: SwitchItem?)
+                      val off: EditText, val speeds: EditText, val speedsBox: View, val old: SwitchItem?,
+                      val dim: EditText, val dimBox: View, val watts: EditText)
 
     private val types = listOf("light", "fan", "socket")
     private val typeLabels = listOf("Light", "Fan", "Socket")
@@ -60,19 +61,25 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<SwitchMaterial>(R.id.swAuto).isChecked = Config.autoReconnect(this)
         findViewById<SwitchMaterial>(R.id.swVibrate).isChecked = Config.vibrate(this)
         findViewById<SwitchMaterial>(R.id.swTerminal).isChecked = Config.showTerminal(this)
+        findViewById<SwitchMaterial>(R.id.swRgbEnable).isChecked = Config.rgbEnabled(this)
+        findViewById<SwitchMaterial>(R.id.swPin).isChecked = Config.pinEnabled(this)
+        findViewById<EditText>(R.id.edtPin).setText(Config.pin(this))
+        findViewById<SwitchMaterial>(R.id.swBio).isChecked = Config.biometric(this)
     }
 
     private fun addRow(item: SwitchItem?) {
         val v = LayoutInflater.from(this).inflate(R.layout.item_setting, list, false)
         val row = Row(
             v, v.findViewById(R.id.edtName), v.findViewById(R.id.spType), v.findViewById(R.id.edtOn),
-            v.findViewById(R.id.edtOff), v.findViewById(R.id.edtSpeeds), v.findViewById(R.id.tilSpeeds), item
+            v.findViewById(R.id.edtOff), v.findViewById(R.id.edtSpeeds), v.findViewById(R.id.tilSpeeds), item,
+            v.findViewById(R.id.edtDim), v.findViewById(R.id.tilDim), v.findViewById(R.id.edtWatts)
         )
         row.type.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, typeLabels)
         row.type.setSelection(types.indexOf(item?.type ?: "light").coerceAtLeast(0))
         row.type.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(p: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 row.speedsBox.visibility = if (types[pos] == "fan") View.VISIBLE else View.GONE
+                row.dimBox.visibility = if (types[pos] == "fan") View.INVISIBLE else View.VISIBLE
             }
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
@@ -81,6 +88,9 @@ class SettingsActivity : AppCompatActivity() {
         row.off.setText(item?.offCmd ?: "")
         row.speeds.setText(item?.speedCmds ?: "")
         row.speedsBox.visibility = if (item?.type == "fan") View.VISIBLE else View.GONE
+        row.dimBox.visibility = if (item?.type == "fan") View.INVISIBLE else View.VISIBLE
+        row.dim.setText(item?.dimPrefix ?: "")
+        row.watts.setText(if ((item?.watts ?: 0) > 0) item!!.watts.toString() else "")
 
         v.findViewById<ImageButton>(R.id.btnDelete).setOnClickListener {
             list.removeView(v); rows.remove(row)
@@ -102,11 +112,24 @@ class SettingsActivity : AppCompatActivity() {
                 SwitchItem(
                     name, type, on, off,
                     if (type == "fan") r.speeds.text.toString().replace(" ", "") else "",
-                    r.old?.state ?: false, r.old?.speed ?: 0
+                    r.old?.state ?: false, r.old?.speed ?: 0,
+                    if (type == "fan") "" else r.dim.text.toString().trim(),
+                    r.old?.brightness ?: 100,
+                    r.watts.text.toString().toIntOrNull() ?: 0
                 )
             )
         }
         if (items.isEmpty()) { toast("Add at least one switch"); return }
+
+        val pinOn = findViewById<SwitchMaterial>(R.id.swPin).isChecked
+        val pinTxt = findViewById<EditText>(R.id.edtPin).text.toString()
+        if (pinOn && (pinTxt.length !in 4..6 || !pinTxt.all { it.isDigit() })) {
+            findViewById<EditText>(R.id.edtPin).error = "Enter 4–6 digits"
+            findViewById<EditText>(R.id.edtPin).requestFocus()
+            return
+        }
+        Config.saveSecurity(this, pinOn, if (pinOn) pinTxt else "", findViewById<SwitchMaterial>(R.id.swBio).isChecked)
+        if (pinOn) Session.unlocked = true
 
         val term = when (findViewById<RadioGroup>(R.id.rgTerm).checkedRadioButtonId) {
             R.id.rbNone -> "none"; R.id.rbRN -> "rn"; else -> "n"
@@ -119,7 +142,8 @@ class SettingsActivity : AppCompatActivity() {
             findViewById<EditText>(R.id.edtStatus).text.toString(),
             findViewById<SwitchMaterial>(R.id.swAuto).isChecked,
             findViewById<SwitchMaterial>(R.id.swVibrate).isChecked,
-            findViewById<SwitchMaterial>(R.id.swTerminal).isChecked
+            findViewById<SwitchMaterial>(R.id.swTerminal).isChecked,
+            findViewById<SwitchMaterial>(R.id.swRgbEnable).isChecked
         )
         toast("Saved")
         finish()

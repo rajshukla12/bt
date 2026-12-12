@@ -124,6 +124,35 @@
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/swTerminal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show terminal" />
 
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swRgbEnable" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Show RGB strip card" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:text="Security"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swPin" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="App PIN lock" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilPin"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="PIN (4–6 digits)"
+                app:endIconMode="password_toggle">
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/edtPin" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="numberPassword" android:maxLength="6" android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.switchmaterial.SwitchMaterial
+                android:id="@+id/swBio" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Unlock with fingerprint / face" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSave"
                 android:layout_width="match_parent"

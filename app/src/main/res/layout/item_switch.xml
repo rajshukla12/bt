@@ -72,6 +72,35 @@
             android:textStyle="bold" />
 
         <LinearLayout
+            android:id="@+id/dimBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/dimLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Brightness 100%"
+                android:textColor="@color/text_sub"
+                android:textSize="12sp" />
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/dimSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:stepSize="10"
+                android:value="100"
+                android:valueFrom="10"
+                android:valueTo="100"
+                app:labelBehavior="gone"
+                app:thumbColor="@color/light_on"
+                app:trackColorActive="@color/light_on" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/speedBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

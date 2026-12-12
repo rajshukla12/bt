@@ -16,6 +16,12 @@
         tools:targetApi="s" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Music party mode -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- PIN lock with fingerprint -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
 
@@ -50,5 +56,9 @@
             android:label="@string/settings"
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity android:name=".ScheduleActivity" android:exported="false" android:screenOrientation="portrait" tools:ignore="LockedOrientationActivity" />
+        <activity android:name=".StatsActivity" android:exported="false" android:screenOrientation="portrait" tools:ignore="LockedOrientationActivity" />
+        <activity android:name=".LockActivity" android:exported="false" android:screenOrientation="portrait" android:excludeFromRecents="true" tools:ignore="LockedOrientationActivity" />
     </application>
 </manifest>
