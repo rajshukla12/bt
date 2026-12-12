@@ -50,7 +50,8 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
 
     private class Holder(
         val card: MaterialCardView, val icon: ImageView, val name: TextView, val stateTxt: TextView,
-        val sw: SwitchMaterial, val speedBox: View, val slider: Slider, val speedLabel: TextView
+        val sw: SwitchMaterial, val speedBox: View, val slider: Slider, val speedLabel: TextView,
+        val iconBg: View
     ) {
         var anim: ObjectAnimator? = null
         var binding = false
@@ -67,6 +68,8 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
     private lateinit var txtLog: TextView
     private lateinit var scrollLog: ScrollView
     private lateinit var cardTerminal: View
+    private lateinit var btIconBg: View
+    private lateinit var txtSummary: TextView
 
     private val handler = Handler(Looper.getMainLooper())
     private val logLines = ArrayDeque<String>()
@@ -160,6 +163,8 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
         txtLog = findViewById(R.id.txtLog)
         scrollLog = findViewById(R.id.scrollLog)
         cardTerminal = findViewById(R.id.cardTerminal)
+        btIconBg = findViewById(R.id.btIconBg)
+        txtSummary = findViewById(R.id.txtSummary)
 
         btnConnect.setOnClickListener {
             if (BtManager.state == BtManager.State.CONNECTED) { reconnectAttempts = 99; BtManager.disconnect() }
@@ -213,7 +218,7 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
             val h = Holder(
                 v, v.findViewById(R.id.icon), v.findViewById(R.id.name), v.findViewById(R.id.stateTxt),
                 v.findViewById(R.id.sw), v.findViewById(R.id.speedBox), v.findViewById(R.id.slider),
-                v.findViewById(R.id.speedLabel)
+                v.findViewById(R.id.speedLabel), v.findViewById(R.id.iconBg)
             )
             holders.add(h)
 
@@ -268,13 +273,18 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
             "socket" -> R.color.socket_on to R.color.card_socket_on
             else -> R.color.light_on to R.color.card_light_on
         }
+        val accent = ContextCompat.getColor(this, onIcon)
         h.icon.imageTintList = ColorStateList.valueOf(
-            ContextCompat.getColor(this, if (item.state) onIcon else R.color.off_icon)
+            if (item.state) ContextCompat.getColor(this, android.R.color.white) else ContextCompat.getColor(this, R.color.off_icon)
+        )
+        h.iconBg.backgroundTintList = ColorStateList.valueOf(
+            if (item.state) accent else ContextCompat.getColor(this, R.color.icon_bg_off)
         )
         h.card.setCardBackgroundColor(ContextCompat.getColor(this, if (item.state) onCard else R.color.card_off))
-        h.card.strokeWidth = if (item.state) (2 * resources.displayMetrics.density).toInt() else 0
-        h.card.strokeColor = ContextCompat.getColor(this, onIcon)
-        h.stateTxt.text = if (item.state) "ON" else "OFF"
+        h.card.cardElevation = (if (item.state) 6 else 2) * resources.displayMetrics.density
+        h.stateTxt.text = if (item.state) "● ON" else "○ OFF"
+        h.stateTxt.setTextColor(if (item.state) accent else ContextCompat.getColor(this, R.color.text_sub))
+        updateSummary()
 
         // Spinning fan
         if (item.type == "fan") {
@@ -294,6 +304,12 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
                 h.anim?.cancel(); h.icon.rotation = 0f
             }
         }
+    }
+
+    private fun updateSummary() {
+        if (!::txtSummary.isInitialized || !::items.isInitialized) return
+        val on = items.count { it.state }
+        txtSummary.text = "$on of ${items.size} devices ON"
     }
 
     private fun setItemState(i: Int, on: Boolean, send: Boolean, v: View? = null) {
@@ -411,7 +427,9 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
         }
         txtStatus.text = text
         txtStatus.setTextColor(ContextCompat.getColor(this, color))
-        imgBt.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(this, color))
+        val c = ContextCompat.getColor(this, color)
+        imgBt.imageTintList = ColorStateList.valueOf(c)
+        btIconBg.backgroundTintList = ColorStateList.valueOf((c and 0x00FFFFFF) or 0x22000000)
         txtDevice.text = when {
             state != BtManager.State.DISCONNECTED -> name ?: ""
             error != null -> error

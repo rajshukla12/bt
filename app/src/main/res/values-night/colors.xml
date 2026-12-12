@@ -1,7 +1,10 @@
 <resources>
-    <color name="card_off">#1E1E1E</color>
-    <color name="card_light_on">#3A3220</color>
-    <color name="card_fan_on">#173236</color>
-    <color name="card_socket_on">#1D3320</color>
-    <color name="screen_bg">#121212</color>
+    <color name="card_off">#1E293B</color>
+    <color name="card_light_on">#3B2F14</color>
+    <color name="card_fan_on">#123640</color>
+    <color name="card_socket_on">#133A2C</color>
+    <color name="icon_bg_off">#334155</color>
+    <color name="text_main">#F1F5F9</color>
+    <color name="text_sub">#94A3B8</color>
+    <color name="screen_bg">#0F172A</color>
 </resources>

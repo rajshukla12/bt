@@ -75,7 +75,7 @@ object Config {
     fun statusCmd(ctx: Context) = p(ctx).getString("status_cmd", "?") ?: "?"
     fun autoReconnect(ctx: Context) = p(ctx).getBoolean("auto_reconnect", true)
     fun vibrate(ctx: Context) = p(ctx).getBoolean("vibrate", true)
-    fun showTerminal(ctx: Context) = p(ctx).getBoolean("terminal", true)
+    fun showTerminal(ctx: Context) = p(ctx).getBoolean("terminal", false)
     fun lastAddress(ctx: Context) = p(ctx).getString("last_addr", null)
     fun lastName(ctx: Context) = p(ctx).getString("last_name", null)
 

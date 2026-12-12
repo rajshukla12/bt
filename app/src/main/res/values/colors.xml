@@ -1,17 +1,20 @@
 <resources>
-    <color name="brand">#1565C0</color>
-    <color name="brand_dark">#0D47A1</color>
-    <color name="light_on">#FFC107</color>
-    <color name="fan_on">#00BCD4</color>
-    <color name="socket_on">#4CAF50</color>
-    <color name="off_icon">#9E9E9E</color>
+    <color name="brand">#1E40AF</color>
+    <color name="brand_dark">#172554</color>
+    <color name="brand_light">#3B82F6</color>
+    <color name="light_on">#F59E0B</color>
+    <color name="fan_on">#06B6D4</color>
+    <color name="socket_on">#10B981</color>
+    <color name="off_icon">#94A3B8</color>
+    <color name="icon_bg_off">#EEF2F7</color>
     <color name="card_off">#FFFFFF</color>
-    <color name="card_light_on">#FFF8E1</color>
-    <color name="card_fan_on">#E0F7FA</color>
-    <color name="card_socket_on">#E8F5E9</color>
-    <color name="ok">#2E7D32</color>
-    <color name="bad">#C62828</color>
-    <color name="wait">#EF6C00</color>
-    <color name="screen_bg">#F3F6FB</color>
-    <color name="ic_launcher_bg">#1565C0</color>
+    <color name="card_light_on">#FFF7E6</color>
+    <color name="card_fan_on">#E6FAFD</color>
+    <color name="card_socket_on">#E7F8F1</color>
+    <color name="text_main">#0F172A</color>
+    <color name="text_sub">#64748B</color>
+    <color name="ok">#16A34A</color>
+    <color name="bad">#DC2626</color>
+    <color name="wait">#EA580C</color>
+    <color name="screen_bg">#F1F5F9</color>
 </resources>
