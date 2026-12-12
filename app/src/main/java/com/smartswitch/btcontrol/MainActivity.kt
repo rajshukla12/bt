@@ -1,7 +1,7 @@
 package com.smartswitch.btcontrol
 
 import android.Manifest
-import android.animation.ObjectAnimator
+import androLEFT_RIGHTid.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
@@ -628,7 +628,7 @@ class MainActivity : AppCompatActivity(), BtManager.Listener {
 
         val hueColors = IntArray(7) { Color.HSVToColor(floatArrayOf(it * 60f, 1f, 1f)) }
         findViewById<View>(R.id.hueBar).background =
-            GradientDrawable(GradientDrawable.Orientation.LEFT_TO_RIGHT, hueColors).apply { cornerRadius = dp(5).toFloat() }
+            GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, hueColors).apply { cornerRadius = dp(5).toFloat() }
 
         val row = findViewById<LinearLayout>(R.id.presetRow)
         presetColors.forEach { c ->
